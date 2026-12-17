@@ -141,8 +141,10 @@ harbor run -c src/dataspace/run_dataspace.yaml -a <agent_name> -m "<model_name>"
 harbor run -p datasets/dataspace -a <agent_name> -m "<model_name>"
 ```
 
-`run_dataspace.yaml` does not grade a trial that hits `AgentTimeoutError`,
-matching upstream. The direct `-p` and `harbor trial` commands do not load
+`run_dataspace.yaml` skips the verifier on `AgentTimeoutError`, so a file
+left after a timeout is not scored. Harbor's own job mean then omits that
+trial. The published parity numbers count it as 0 and keep a denominator of
+20; see Parity below. The direct `-p` and `harbor trial` commands do not load
 that file, so a real-agent run via those commands needs the same
 `override_error_policy`.
 
@@ -208,13 +210,18 @@ Supporting checks on the same runs:
   `task_329` and `task_361` favored the original side) and fail the same way
   on both sides (`column_count_mismatch` or a timeout), consistent with
   sampling noise.
-- Harbor scores apply upstream's rule that a prediction left after a timeout
-  is not accepted: the three timed-out Harbor trials that left a correct file
-  score 0 (raw Harbor rewards were 0.65 / 0.40 / 0.40).
+- Published Harbor scores count every `AgentTimeoutError` as 0 and divide by
+  all 20 tasks. On the saved runs that is 12/20, 7/20, and 7/20 (0.60 / 0.35 /
+  0.35). Three timed-out trials had left a correct file, so the raw Harbor
+  rewards were 0.65 / 0.40 / 0.40. These runs used the template from before
+  the non-root user and `no-network` settings, and their command logs contain
+  no network downloads.
   `run_dataspace.yaml` and `run_dataspace_parity.yaml` both set
-  `override_error_policy` so Harbor skips grading on `AgentTimeoutError`.
-  The reported runs predate that setting and were rescored from their saved
-  results, which is equivalent.
+  `override_error_policy` so Harbor skips the verifier on `AgentTimeoutError`.
+  That stops a late file from scoring 1. Harbor's own job mean then drops the
+  timed-out trials instead of counting them as 0; for these timeout counts
+  that mean would be 12/19, 7/14, and 7/14. The published numbers keep the
+  denominator of 20.
 
 A first round run without these controls showed original 0.500 ± 0.087 vs
 Harbor 0.417 ± 0.044 (ranges overlapped) but with three video tasks timing
@@ -308,8 +315,9 @@ once). The agent time limit is unchanged.
   verifier after an agent timeout, so a prediction written before the timeout
   would be scored. `run_dataspace.yaml` and `run_dataspace_parity.yaml` both
   set `override_error_policy: {AgentTimeoutError: {should_grade: false}}`,
-  so a timed-out trial scores 0. A command that does not load either file
-  still needs that override.
+  so the verifier does not run and Harbor's job mean omits that trial. The
+  published parity scores count each `AgentTimeoutError` as 0 and divide by
+  20. A command that does not load either file still needs that override.
 - `test.sh` still rejects a symlinked `prediction.csv` as defense in depth;
   Harbor's separate-verifier artifact upload already strips unsafe symlinks.
 - Several public tasks share identical gold tables (for example, three tasks

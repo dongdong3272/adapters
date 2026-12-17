@@ -4,15 +4,17 @@ set -uo pipefail
 PREDICTION=/mnt/output/prediction.csv
 CONFIG=$(ls /tests/configs/task_*.json)
 TASK_ID=$(basename "$CONFIG" .json)
-STAGE=$(mktemp -d)
-mkdir -p "$STAGE/predictions/$TASK_ID" /logs/verifier
+STAGE=$(mktemp -d) || exit 1
+mkdir -p "$STAGE/predictions/$TASK_ID" /logs/verifier || exit 1
 
 # The gold file is uploaded under /tests at verification time, so a symlink
-# written by the agent could otherwise resolve to it.
+# written by the agent could otherwise resolve to it. A failed staging copy
+# exits before reward.txt so Harbor records a verifier failure, not a score
+# of 0. A missing or symlinked prediction still scores 0.
 if [ -L "$PREDICTION" ]; then
   echo "Rejecting symlinked prediction: $PREDICTION" >&2
 elif [ -f "$PREDICTION" ]; then
-  cp "$PREDICTION" "$STAGE/predictions/$TASK_ID/prediction.csv"
+  cp "$PREDICTION" "$STAGE/predictions/$TASK_ID/prediction.csv" || exit 1
 else
   echo "No prediction found at $PREDICTION" >&2
 fi

@@ -20,6 +20,10 @@ order_sensitive = {order_sensitive}
 
 [agent]
 timeout_sec = 1800.0
+user = "agent"
+# Gold tables for these tasks are public. Block egress; Harbor still allows
+# the inference host while the agent runs.
+network_mode = "no-network"
 
 [verifier]
 timeout_sec = 300.0

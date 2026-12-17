@@ -1,7 +1,7 @@
 # Original side of the DataSpace parity experiment.
-# Requires the harbor-parity branch of https://github.com/dongdong3272/DataSpace
-# (upstream 6491caa plus accepted_response_models for the claude-code audit and
-# a configurable claude-code max_images_per_request).
+# Requires dongdong3272/DataSpace@622588ab899c1364dc17f5dc5757b4f677c88b1f
+# (harbor-parity: upstream 6491caa plus accepted_response_models for the
+# claude-code audit and a configurable claude-code max_images_per_request).
 # Copy to <DataSpace>/baseline/configs/ (paths below are relative to that directory)
 # and run `dataspace-baselines batch --config configs/harness_deepseek.yaml`.
 # Derived from upstream configs/harness.yaml; only the model block and

@@ -18,9 +18,12 @@ per public-reference task, keeping the upstream task IDs (`task_10`, `task_18`, 
 Of the 60 questions, 34 are in English and 26 in Chinese; 28 workspaces include
 a video.
 
-Adaptation changes only packaging and paths. The agent prompt is the upstream
-native-harness prompt verbatim, the environment reproduces the upstream Data
-Workbench Runtime, and scoring uses the unmodified upstream evaluator.
+The agent prompt is the upstream native-harness prompt verbatim, the
+environment reproduces the upstream Data Workbench Runtime, and scoring uses
+the unmodified upstream evaluator. The adaptation also changes packaging,
+paths, and the runtime constraints in Notes & Caveats. Claude Code's image
+history and permission mode differ from upstream's harness; those differences
+are listed there.
 
 ## What is DataSpace?
 
@@ -138,6 +141,11 @@ harbor run -c src/dataspace/run_dataspace.yaml -a <agent_name> -m "<model_name>"
 harbor run -p datasets/dataspace -a <agent_name> -m "<model_name>"
 ```
 
+`run_dataspace.yaml` does not grade a trial that hits `AgentTimeoutError`,
+matching upstream. The direct `-p` and `harbor trial` commands do not load
+that file, so a real-agent run via those commands needs the same
+`override_error_policy`.
+
 ### Running Individual Trial
 
 ```bash
@@ -203,9 +211,10 @@ Supporting checks on the same runs:
 - Harbor scores apply upstream's rule that a prediction left after a timeout
   is not accepted: the three timed-out Harbor trials that left a correct file
   score 0 (raw Harbor rewards were 0.65 / 0.40 / 0.40).
-  `run_dataspace_parity.yaml` now sets `override_error_policy` so Harbor skips
-  grading on `AgentTimeoutError`; the reported runs predate that setting and
-  were rescored from their saved results, which is equivalent.
+  `run_dataspace.yaml` and `run_dataspace_parity.yaml` both set
+  `override_error_policy` so Harbor skips grading on `AgentTimeoutError`.
+  The reported runs predate that setting and were rescored from their saved
+  results, which is equivalent.
 
 A first round run without these controls showed original 0.500 ± 0.087 vs
 Harbor 0.417 ± 0.044 (ranges overlapped) but with three video tasks timing
@@ -221,17 +230,20 @@ Oracle verification: 60/60 tasks reach reward 1.0 with the oracle agent, and
 the nop agent scores 0.0 (`missing_prediction`), confirming the verifier does
 not pass without a prediction.
 
-**Original side.** Use the `harbor-parity` branch of
-[dongdong3272/DataSpace](https://github.com/dongdong3272/DataSpace/tree/harbor-parity):
-upstream `6491caa` plus two opt-in settings whose defaults keep upstream
-behavior. `experiment.model.accepted_response_models` lets the Claude Code
-single-backbone audit accept the gateway's snapshot name (any other model is
-still rejected), and `harnesses.claude-code.max_images_per_request` (default
-5) is set to 600 so the original side sends the same requests as Harbor's
-stock agent. The config is [`parity/harness_deepseek.yaml`](parity/harness_deepseek.yaml).
+**Original side.** Use
+[dongdong3272/DataSpace@622588ab899c1364dc17f5dc5757b4f677c88b1f](https://github.com/dongdong3272/DataSpace/tree/622588ab899c1364dc17f5dc5757b4f677c88b1f)
+(`harbor-parity` at that commit): upstream `6491caa` plus two opt-in settings
+whose defaults keep upstream behavior. `experiment.model.accepted_response_models`
+lets the Claude Code single-backbone audit accept the gateway's snapshot name
+(any other model is still rejected), and
+`harnesses.claude-code.max_images_per_request` (default 5) is set to 600 so
+the original side sends the same requests as Harbor's stock agent. The config
+is [`parity/harness_deepseek.yaml`](parity/harness_deepseek.yaml).
 
 ```bash
-git clone -b harbor-parity https://github.com/dongdong3272/DataSpace && cd DataSpace/baseline
+git clone https://github.com/dongdong3272/DataSpace && cd DataSpace
+git checkout 622588ab899c1364dc17f5dc5757b4f677c88b1f
+cd baseline
 python3 -m venv .venv && .venv/bin/pip install -e .
 ./scripts/build_harness_images.sh && ./scripts/install_harness_runtimes.sh
 cp /path/to/adapters/src/dataspace/parity/harness_deepseek.yaml configs/
@@ -269,17 +281,35 @@ once). The agent time limit is unchanged.
   no public gold or config.
 - Upstream runs native CLIs inside a Bubblewrap jail with a read-only
   workspace bind and no network for generated commands. In Harbor the agent
-  runs inside the task container; the workspace is made non-writable with
-  `chmod`, but an agent running as root can bypass this, and the container has
-  network access because the agent must reach its model API. Neither affects
-  scoring: gold lives only in the separate verifier image, and the agent
-  output is transferred as a sanitized artifact.
+  runs inside the task container as the non-root user `agent`
+  (`[agent].user`). The workspace is root-owned and mode `a-w`, so that user
+  cannot make it writable. `/mnt/output` is owned by `agent`. Gold tables for
+  these 60 tasks are public, so `[agent].network_mode` is `no-network` and
+  generated commands cannot download them. Harbor still allows the agent's
+  inference host while the agent runs. A run-specific `--allow-agent-host`
+  replaces that automatic host. The grading copy of the gold stays in the
+  separate verifier image, and the agent output is transferred as a sanitized
+  artifact.
+- Upstream's Claude Code relay keeps only the 5 most recent images in each
+  request and replaces older images with a placeholder. Harbor's stock
+  `claude-code` agent sends the full history, and it has no setting for that
+  cap. Parity raises the original side to `max_images_per_request: 600`
+  (DeepSeek's limit) so both sides send the same history. The paper and
+  leaderboard do not record the cap used for their Claude Code numbers, so a
+  comparison with those numbers is a comparison against upstream's default of
+  5.
+- Upstream starts Claude Code with `--permission-mode dontAsk` and allows
+  only `Bash`, `Read`, `Write`, `Edit`, `Glob`, and `Grep`. Harbor's agent
+  defaults to `bypassPermissions`. The parity runs called no tool outside
+  that list. The reference job configs leave Harbor's permission mode as it
+  is.
 - Upstream accepts a prediction only when the harness exits cleanly; a file
-  left after a timeout counts as missing. By default Harbor still runs the
+  left after a timeout counts as missing. Harbor's own default still runs the
   verifier after an agent timeout, so a prediction written before the timeout
-  is scored. To match upstream scoring, set
-  `override_error_policy: {AgentTimeoutError: {should_grade: false}}` in the
-  job config, as `run_dataspace_parity.yaml` does.
+  would be scored. `run_dataspace.yaml` and `run_dataspace_parity.yaml` both
+  set `override_error_policy: {AgentTimeoutError: {should_grade: false}}`,
+  so a timed-out trial scores 0. A command that does not load either file
+  still needs that override.
 - `test.sh` still rejects a symlinked `prediction.csv` as defense in depth;
   Harbor's separate-verifier artifact upload already strips unsafe symlinks.
 - Several public tasks share identical gold tables (for example, three tasks

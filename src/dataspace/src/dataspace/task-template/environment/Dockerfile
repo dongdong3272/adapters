@@ -48,6 +48,13 @@ ENV MKL_NUM_THREADS=1
 ENV NUMEXPR_NUM_THREADS=1
 
 COPY workspace/ /mnt/workspace/
-RUN chmod -R a-w /mnt/workspace && mkdir -p /mnt/output
+# The workspace stays root-owned and non-writable. The agent user cannot
+# chmod it back. Harbor runs that user via [agent].user; apt installs still
+# run as root.
+RUN chmod -R a-w /mnt/workspace \
+    && useradd --create-home --uid 1000 --shell /bin/bash agent \
+    && mkdir -p /mnt/output \
+    && chown agent:agent /mnt/output
 
+USER agent
 WORKDIR /mnt/output
